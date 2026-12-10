@@ -1,3 +1,27 @@
+2026-12-10, Version 6.0.6
+=========================
+
+ * chore: update dependency node to v22.24.0 (renovate[bot])
+
+ * chore: update github/codeql-action action to v4.39.6 (renovate[bot])
+
+ * chore: update dependency @cypress/request to v4 (renovate[bot])
+
+ * chore: update babel monorepo to ^7.29.17 (renovate[bot])
+
+ * chore: update actions/setup-node action to v7.2.0 (renovate[bot])
+
+ * chore: lock file maintenance (renovate[bot])
+
+ * chore: update commitlint monorepo to ^21.3.0 (renovate[bot])
+
+ * chore: update dependency @babel/core to ^7.29.16 (renovate[bot])
+
+ * chore: update github/codeql-action action to v4.39.5 (renovate[bot])
+
+ * chore: update github/codeql-action action to v4.39.4 (renovate[bot])
+
+
 2026-11-12, Version 6.0.5
 =========================
 
