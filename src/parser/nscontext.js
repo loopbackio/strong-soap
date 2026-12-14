@@ -14,7 +14,8 @@
 class NamespaceScope {
   constructor(parent) {
     this.parent = parent;
-    this.namespaces = {};
+    // Null prototype so prefixes such as `__proto__` are stored as plain keys.
+    this.namespaces = Object.create(null);
     this.prefixCount = 0;
   }
 
