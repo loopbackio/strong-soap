@@ -168,7 +168,14 @@ The `options` argument allows you to customize the client with the following pro
 - `endpoint`: to override the SOAP service's host specified in the `.wsdl` file.
 - `request`: to override the [request](https://github.com/request/request) module.
 - `httpClient`: to provide your own http client that implements `request(rurl, data, callback, exheaders, exoptions)`.
-- `envelopeKey`: to set specific key instead of <pre><<b>soap</b>:Body></<b>soap</b>:Body></pre>
+- `envelopeKey` sets the prefix for the SOAP `Envelope`, `Header`, and `Body` tags only. It defaults to `soap`.
+- `bodyNamespaces` maps prefixes to namespace URIs for this client's request bodies.
+  For example, pass `{bodyNamespaces: {sil: 'http://www.silae.fr/'}}` to `soap.createClient`
+  to generate `<soap:Body xmlns:sil="http://www.silae.fr/">`. The binding covers
+  `<sil:SWS_SiteLogin>` and its qualified fields in that namespace. Unqualified fields
+  keep their original names. Use a valid XML prefix that is not already bound to
+  another URI, and leave the envelope prefix free. `xmlns` cannot be declared, and
+  `xml` is only accepted with its predefined URI `http://www.w3.org/XML/1998/namespace`.
 - `wsdl_options`: custom options for the request module on WSDL requests.
 - `wsdl_headers`: custom HTTP headers to be sent on WSDL requests.
 

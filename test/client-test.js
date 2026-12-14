@@ -92,6 +92,106 @@ describe('SOAP Client', function() {
       });
     });
   });
+
+  describe('bodyNamespaces', function() {
+    const createClient = require('util').promisify(soap.createClient);
+    const fixture = __dirname + '/request-response-samples/Dummy__should_ignore_custom_defined_namespaces';
+    const args = require(fixture + '/request.json');
+    const types = 'http://www.Dummy.com/Name/Types';
+
+    it('should apply prefixes only to matching elements for this client', async function() {
+      const requests = [];
+      const options = {
+        forceSoapVersion: '1.2',
+        httpClient: {request(url, xml) { requests.push(xml); }}
+      };
+      const client = await createClient(fixture + '/soap.wsdl',
+        {...options, bodyNamespaces: {sil: types}});
+      const other = await createClient(fixture + '/soap.wsdl', options);
+      assert.strictEqual(other.wsdl, client.wsdl);
+
+      client.Dummy(args, function() {});
+      const xml = requests[0];
+      assert.strictEqual(xml, client.lastRequest);
+      assert.ok(xml.includes('<soap:Body xmlns:sil="' + types + '">'));
+      assert.strictEqual(xml.match(/xmlns:sil=/g).length, 1);
+
+      const elements = {};
+      const parser = require('sax').parser(true, {xmlns: true});
+      parser.onopentag = tag => { elements[tag.local] = tag; };
+      parser.write(xml).close();
+      assert.strictEqual(elements.Envelope.name, 'soap:Envelope');
+      assert.strictEqual(elements.Envelope.uri, 'http://www.w3.org/2003/05/soap-envelope');
+      assert.strictEqual(elements.DummyRequest.name, 'sil:DummyRequest');
+      assert.strictEqual(elements.DummyField1.name, 'sil:DummyField1');
+      assert.strictEqual(elements.DummyFilter.name, 'sil:DummyFilter');
+      assert.strictEqual(elements.DummyStringFilter.uri, 'http://www.Dummy.com/Common/Types');
+      assert.strictEqual(elements.DummyAccount.name, 'DummyAccount');
+      assert.strictEqual(elements.DummyAccount.uri, '');
+
+      other.Dummy(args, function() {});
+      assert.ok(requests[1].includes('<ns1:DummyRequest'));
+      assert.ok(!requests[1].includes('xmlns:sil'));
+    });
+
+    it('should allow other prefixes starting with "xml"', async function() {
+      const requests = [];
+      const client = await createClient(fixture + '/soap.wsdl', {
+        bodyNamespaces: {xmlfoo: types},
+        httpClient: {request(url, xml) { requests.push(xml); }}
+      });
+      client.Dummy(args, function() {});
+      assert.ok(requests[0].includes('xmlns:xmlfoo="' + types + '"'));
+      assert.ok(requests[0].includes('<xmlfoo:DummyRequest'));
+    });
+
+    it('should declare a "__proto__" prefix as an ordinary namespace', async function() {
+      const requests = [];
+      const client = await createClient(fixture + '/soap.wsdl', {
+        bodyNamespaces: JSON.parse('{"__proto__": "' + types + '"}'),
+        httpClient: {request(url, xml) { requests.push(xml); }}
+      });
+      client.Dummy(args, function() {});
+      assert.strictEqual(requests.length, 1);
+      assert.ok(requests[0].includes('xmlns:__proto__="' + types + '"'));
+      assert.ok(requests[0].includes('<__proto__:DummyRequest'));
+      assert.strictEqual(Object.prototype.uri, undefined);
+    });
+
+    it('should accept "xml" bound to the XML namespace without redeclaring it', async function() {
+      const requests = [];
+      const client = await createClient(fixture + '/soap.wsdl', {
+        bodyNamespaces: {xml: 'http://www.w3.org/XML/1998/namespace'},
+        httpClient: {request(url, xml) { requests.push(xml); }}
+      });
+      client.Dummy(args, function() {});
+      assert.strictEqual(requests.length, 1);
+      assert.ok(!requests[0].includes('xmlns:xml='));
+    });
+
+    it('should reject "xml" bound to any other namespace', async function() {
+      let sent = false;
+      const client = await createClient(fixture + '/soap.wsdl', {
+        bodyNamespaces: {xml: types},
+        httpClient: {request() { sent = true; }}
+      });
+      assert.throws(() => client.Dummy(args), /namespace URI for prefix "xml"/);
+      assert.strictEqual(sent, false);
+    });
+
+    for (const prefix of ['soap', 'tns', 'bad:prefix', '1bad', 'xmlns', '']) {
+      it('should reject body prefix "' + prefix + '" before sending', async function() {
+        let sent = false;
+        const client = await createClient(fixture + '/soap.wsdl', {
+          bodyNamespaces: {[prefix]: types},
+          httpClient: {request() { sent = true; }}
+        });
+        assert.throws(() => client.Dummy(args), /namespace prefix/i);
+        assert.strictEqual(sent, false);
+      });
+    }
+  });
+
   // test added for https://github.com/loopbackio/strong-soap/issues/671 empty response case
   it('should return empty response', function(done) {
     soap.createClient(__dirname+'/wsdl/default_namespace.wsdl', {envelopeKey: 'soapenv'}, function(err, client) {
