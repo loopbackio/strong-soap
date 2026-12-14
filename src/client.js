@@ -21,10 +21,39 @@ var HttpClient = require('./http'),
   debugSensitive = require('debug')('strong-soap:client:sensitive'),
   utils = require('./utils');
 
+// XML 1.0 NCName (a namespace prefix cannot contain a colon).
+const nameStart = 'A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D' +
+  '\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF' +
+  '\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}';
+const namespacePrefix = new RegExp('^[' + nameStart + '][' + nameStart +
+  '0-9.\u00B7\u0300-\u036F\u203F-\u2040-]*$', 'u');
+
+function declareBodyNamespaces(namespaces, nsContext, body, envelopePrefix) {
+  if (!_.isPlainObject(namespaces)) {
+    throw new TypeError(g.f('bodyNamespaces must map prefixes to namespace URIs'));
+  }
+  for (const [prefix, uri] of Object.entries(namespaces)) {
+    if (!namespacePrefix.test(prefix) || /^xml/i.test(prefix) || prefix === '__proto__') {
+      throw new Error(g.f('Invalid or reserved namespace prefix "%s"', prefix));
+    }
+    if (typeof uri !== 'string' || !uri || /\s/.test(uri) ||
+        uri === nsContext.getNamespaceURI('xml') || uri === nsContext.getNamespaceURI('xmlns')) {
+      throw new Error(g.f('Invalid namespace URI for prefix "%s"', prefix));
+    }
+    const existing = nsContext.getNamespaceURI(prefix);
+    if (prefix === envelopePrefix || (existing && existing !== uri)) {
+      throw new Error(g.f('Conflicting namespace prefix "%s"', prefix));
+    }
+    const mapping = nsContext.declareNamespace(prefix, uri);
+    body.attribute('xmlns:' + mapping.prefix, mapping.uri);
+  }
+}
+
 class Client extends Base {
   constructor(wsdl, endpoint, options) {
     super(wsdl, options);
     options = options || {};
+    this._bodyNamespaces = options.bodyNamespaces;
     this.xmlHandler = new XMLHandler(wsdl.definitions.schemas, options);
     this._initializeServices(endpoint);
     this.httpClient = options.httpClient || new HttpClient(options);
@@ -244,6 +273,9 @@ class Client extends Base {
 
     var inputHeadersDescriptor = operationDescriptor.input.headers;
 
+    if (this._bodyNamespaces !== undefined) {
+      declareBodyNamespaces(this._bodyNamespaces, nsContext, soapBodyElement, soapNsPrefix);
+    }
 
     debug('client request, calling jsonToXml. args: %j', args);
     xmlHandler.jsonToXml(soapBodyElement, nsContext, inputBodyDescriptor, args);
