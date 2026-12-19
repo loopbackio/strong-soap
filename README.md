@@ -302,6 +302,18 @@ When `attachments` is nonempty, the client sends a `multipart/related` request w
 
 If your service requires an XOP reference, include `<xop:Include href="cid:document@example.com"/>` in the SOAP payload for this file. The `cid:` URI must match the attachment's `contentId`. The HTTP client does not insert `xop:Include` elements automatically.
 
+Continuing the last example, `args` can be updated to have an element (e.g. `myData`) contain a `xop:Include`:
+
+```js
+var args = {
+  myData: {
+    $xml: '<xop:Include xmlns:xop="http://www.w3.org/2004/08/xop/include" href="cid:document@example.com"/>'
+  }
+};
+```
+
+The `xmlns:xop` namespace declaration is required for valid XML, since it is not added automatically either.
+
 #### Alternative method call using callback-last pattern
 
 To align method call signature with Node's standard callback-last pattern and eventually allow promisification of method calls, the following method signatures are also supported:
