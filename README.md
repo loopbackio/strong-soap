@@ -267,6 +267,41 @@ You can measure the elapsed time on the request by passing the time option:
   }, {time: true})
 ```
 
+#### MTOM attachments
+
+To send files with a SOAP request, pass an `attachments` array in the request options for the individual SOAP method call. Each attachment has four properties:
+
+| Property | Description |
+| --- | --- |
+| `name` | Filename used in the attachment's `Content-Disposition` header. |
+| `contentId` | MIME `Content-ID` without surrounding angle brackets. |
+| `mimetype` | MIME media type, such as `application/pdf`. |
+| `body` | Attachment contents, such as a Node.js `Buffer`. |
+
+In this example, `args` contains the SOAP request arguments required by your service.
+
+```js
+var fs = require('fs');
+
+var options = {
+  attachments: [{
+    name: 'document.pdf',
+    contentId: 'document@example.com',
+    mimetype: 'application/pdf',
+    body: fs.readFileSync('document.pdf')
+  }]
+};
+
+client.MyService.MyPort.MyFunction(args, function(err, result) {
+  if (err) throw err;
+  console.log(result);
+}, options);
+```
+
+When `attachments` is nonempty, the client sends a `multipart/related` request with the SOAP envelope first, followed by the binary attachment parts.
+
+If your service requires an XOP reference, include `<xop:Include href="cid:document@example.com"/>` in the SOAP payload for this file. The `cid:` URI must match the attachment's `contentId`. The HTTP client does not insert `xop:Include` elements automatically.
+
 #### Alternative method call using callback-last pattern
 
 To align method call signature with Node's standard callback-last pattern and eventually allow promisification of method calls, the following method signatures are also supported:
