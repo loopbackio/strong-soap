@@ -126,12 +126,22 @@ class Base extends EventEmitter {
       let soapHeader = this.soapHeaders[i];
       let elementDescriptor;
       let headerValue = soapHeader.value;
-      if (typeof headerValue === 'object' && headerValue !== null) {
+      if (typeof headerValue === 'object') {
         if (soapHeader.qname && soapHeader.qname.nsURI) {
           let element = this.findElement(soapHeader.qname.nsURI, soapHeader.qname.name);
           elementDescriptor =
             element && element.describe(this.wsdl.definitions);
           if (soapHeader.qname.prefix) {
+            if (headerValue !== null && !Array.isArray(headerValue)) {
+              let keys = Object.keys(headerValue);
+              if (
+                keys.length === 1 &&
+                keys[0] === soapHeader.qname.name &&
+                !(elementDescriptor && elementDescriptor.find(soapHeader.qname.name))
+              ) {
+                headerValue = headerValue[keys[0]];
+              }
+            }
             if (elementDescriptor) {
               elementDescriptor = elementDescriptor.clone();
               elementDescriptor.qname = new QName(
@@ -141,13 +151,9 @@ class Base extends EventEmitter {
               );
             } else {
               elementDescriptor = new ElementDescriptor(
-                soapHeader.qname, null, 'qualified', false);
-              let keys = Object.keys(headerValue);
-              if (keys.length === 1 && keys[0] === soapHeader.qname.name) {
-                headerValue = headerValue[keys[0]];
-                if (headerValue == null || typeof headerValue !== 'object') {
-                  elementDescriptor.isSimple = true;
-                }
+                soapHeader.qname, null, 'qualified', Array.isArray(headerValue));
+              if (headerValue != null && typeof headerValue !== 'object') {
+                elementDescriptor.isSimple = true;
               }
             }
           }
