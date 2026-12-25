@@ -78,10 +78,15 @@ class HttpClient {
 
     if (attachments.length > 0) {
       const start = uuid();
+      // The SOAP envelope travels as the root part, so its Content-Type
+      // moves into the XOP type parameters.
+      const soapType = soapMediaType(headers);
       headers['Content-Type'] =
-        'multipart/related; type="application/xop+xml"; start="<' + start + '>"; start-info="text/xml"; boundary=' + uuid();
+        'multipart/related; type="application/xop+xml"; start="<' + start +
+        '>"; start-info=' + quote(soapType) + '; boundary=' + uuid();
       const multipart = [{
-        'Content-Type': 'application/xop+xml; charset=UTF-8; type="text/xml"',
+        'Content-Type': 'application/xop+xml; charset=UTF-8; type=' +
+          quote(soapType),
         'Content-ID': '<' + start + '>',
         'body': data,
       }];
@@ -192,6 +197,28 @@ class HttpClient {
 
     return req;
   }
+}
+
+/**
+ * Wrap a value in a MIME quoted-string, escaping `\` and `"`.
+ */
+function quote(value) {
+  return '"' + value.replace(/[\\"]/g, '\\$&') + '"';
+}
+
+/**
+ * Work out the content type of the SOAP envelope for the XOP root part: the
+ * outgoing Content-Type with its charset removed (the root part states its
+ * own), or `text/xml` when there is none.
+ */
+function soapMediaType(headers) {
+  var contentType;
+  for (var name in headers) {
+    if (name.toLowerCase() === 'content-type') contentType = headers[name];
+  }
+  return (contentType || 'text/xml').split(';')
+    .filter(function(param) { return !/^\s*charset\s*=/i.test(param); })
+    .join(';').trim();
 }
 
 module.exports = HttpClient;
