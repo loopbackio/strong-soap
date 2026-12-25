@@ -930,7 +930,7 @@ Adds soapHeader to soap:Header node.
 Parameters:
 
 - `value` JSON object representing {headerName: headerValue} or XML string.
-- `qname` qname used for the header
+- `qname` qname used for the header. When `qname` includes a namespace prefix for a header that is not defined in the WSDL, the header element uses that prefix while its child elements have no prefix or namespace.
 
 ```
 addSoapHeader(value, qname, options);

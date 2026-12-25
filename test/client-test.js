@@ -532,6 +532,179 @@ describe('SOAP Client', function() {
       }, 'http://' + hostname + ':' + server.address().port  );
     });
 
+    it('should use the prefix specified in qname for WSDL-defined soap headers', function(done) {
+      soap.createClient(__dirname+'/wsdl/default_namespace.wsdl', function(err, client) {
+        assert.ok(client);
+        assert.ok(client.getSoapHeaders().length === 0);
+
+        var soapheader = {
+          'esnext': false,
+          'moz': true,
+          'boss': true,
+          'node': true,
+          'validthis': true,
+          'globals': {
+            'EventEmitter': true,
+            'Promise': true
+          }
+        };
+
+        var qname = new QName('{http://www.example.com/v1}oe:MyHeaderElem');
+        client.addSoapHeader(soapheader, qname);
+
+        var expectedPrefixed = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:MyHeaderElem xmlns:oe="http://www.example.com/v1">\n      <oe:esnext>false</oe:esnext>\n'
+          + '      <oe:moz>true</oe:moz>\n      <oe:boss>true</oe:boss>\n      <oe:node>true</oe:node>\n      <oe:validthis>true</oe:validthis>\n      <oe:globals>\n        <oe:EventEmitter>true</oe:EventEmitter>\n        <oe:Promise>true</oe:Promise>\n      </oe:globals>\n'
+          + '    </oe:MyHeaderElem>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+        client.MyOperation({}, function(err, result) {
+          assert.equal(client.lastRequest, expectedPrefixed);
+          // Verify cached WSDL element descriptor was not mutated for subsequent unprefixed headers
+          client.clearSoapHeaders();
+          client.addSoapHeader(soapheader, new QName('{http://www.example.com/v1}MyHeaderElem'));
+          client.MyOperation({}, function(err2, result2) {
+            assert.ok(client.lastRequest.indexOf('<ns1:MyHeaderElem xmlns:ns1="http://www.example.com/v1">') !== -1);
+            done();
+          });
+        });
+      }, 'http://' + hostname + ':' + server.address().port);
+    });
+
+    it('should use the prefix specified in qname for non-WSDL soap headers', function(done) {
+      soap.createClient(__dirname+'/wsdl/default_namespace.wsdl', function(err, client) {
+        assert.ok(client);
+        assert.ok(client.getSoapHeaders().length === 0);
+
+        var qname = new QName('{http://www.example.com/v1}oe:header1');
+        client.addSoapHeader({header1: 'content'}, qname);
+
+        var expectedSimple = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:header1 xmlns:oe="http://www.example.com/v1">content</oe:header1>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+        client.MyOperation({}, function(err, result) {
+          assert.equal(client.lastRequest, expectedSimple);
+
+          client.clearSoapHeaders();
+          var qnameObj = new QName('{http://www.example.com/v1}oe:SOAHeader');
+          client.addSoapHeader({SOAHeader: {Responsibility: 'MANAGER', Org_Id: '1'}}, qnameObj);
+
+          var expectedObj = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:SOAHeader xmlns:oe="http://www.example.com/v1">\n      <Responsibility>MANAGER</Responsibility>\n      <Org_Id>1</Org_Id>\n    </oe:SOAHeader>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+          client.MyOperation({}, function(err2, result2) {
+            assert.equal(client.lastRequest, expectedObj);
+            done();
+          });
+        });
+      }, 'http://' + hostname + ':' + server.address().port);
+    });
+
+    it('should unwrap matching wrapper key for WSDL-defined prefixed soap headers without doubling', function(done) {
+      soap.createClient(__dirname+'/wsdl/default_namespace.wsdl', function(err, client) {
+        assert.ok(client);
+        assert.ok(!err);
+
+        var qname = new QName('{http://www.example.com/v1}oe:MyHeaderElem');
+        client.addSoapHeader({MyHeaderElem: {esnext: false, moz: true}}, qname);
+
+        var expected = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:MyHeaderElem xmlns:oe="http://www.example.com/v1">\n      <oe:esnext>false</oe:esnext>\n      <oe:moz>true</oe:moz>\n    </oe:MyHeaderElem>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+        client.MyOperation({}, function(err, result) {
+          assert.equal(client.lastRequest, expected);
+
+          // Skip unwrapping when the WSDL element defines a child with the same name as the header
+          var nestedWsdlXml = '<?xml version="1.0" encoding="UTF-8"?>'
+            + '<wsdl:definitions name="NestedHeaderService" targetNamespace="http://www.example.com/v1"'
+            + ' xmlns="http://www.example.com/v1"'
+            + ' xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"'
+            + ' xmlns:xs="http://www.w3.org/2001/XMLSchema"'
+            + ' xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">'
+            + '<wsdl:types><xs:schema elementFormDefault="qualified" targetNamespace="http://www.example.com/v1" xmlns="http://www.example.com/v1">'
+            + '<xs:element name="Request"/><xs:element name="Response"/>'
+            + '<xs:element name="SameName"><xs:complexType><xs:sequence>'
+            + '<xs:element name="SameName" type="xs:string"/>'
+            + '</xs:sequence></xs:complexType></xs:element>'
+            + '</xs:schema></wsdl:types>'
+            + '<wsdl:message name="In"><wsdl:part name="p" element="Request"/></wsdl:message>'
+            + '<wsdl:message name="Out"><wsdl:part name="p" element="Response"/></wsdl:message>'
+            + '<wsdl:portType name="PT"><wsdl:operation name="MyOperation">'
+            + '<wsdl:input message="In"/><wsdl:output message="Out"/>'
+            + '</wsdl:operation></wsdl:portType>'
+            + '<wsdl:binding name="B" type="PT"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>'
+            + '<wsdl:operation name="MyOperation"><soap:operation soapAction="MyOperation"/>'
+            + '<wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>'
+            + '</wsdl:operation></wsdl:binding>'
+            + '<wsdl:service name="S"><wsdl:port name="P" binding="B"><soap:address location="http://www.example.com/v1"/></wsdl:port></wsdl:service>'
+            + '</wsdl:definitions>';
+          var nestedWsdl = new WSDL(nestedWsdlXml, undefined, {});
+          nestedWsdl.load(function() {
+            soap.createClient('nestedHeaderWsdl', {WSDL_CACHE: {nestedHeaderWsdl: nestedWsdl}}, function(err2, nestedClient) {
+              assert.ok(!err2);
+              nestedClient.addSoapHeader({SameName: 'inner'}, new QName('{http://www.example.com/v1}oe:SameName'));
+              var expectedNested = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:SameName xmlns:oe="http://www.example.com/v1">\n      <oe:SameName>inner</oe:SameName>\n    </oe:SameName>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+              nestedClient.MyOperation({}, function() {
+                assert.equal(nestedClient.lastRequest, expectedNested);
+                done();
+              });
+            }, 'http://' + hostname + ':' + server.address().port);
+          });
+        });
+      }, 'http://' + hostname + ':' + server.address().port);
+    });
+
+    it('should serialize array values for non-WSDL prefixed soap headers', function(done) {
+      soap.createClient(__dirname+'/wsdl/default_namespace.wsdl', function(err, client) {
+        assert.ok(client);
+        assert.ok(!err);
+
+        var qname = new QName('{http://www.example.com/v1}oe:H');
+        client.addSoapHeader({H: [{a: 1}, {a: 2}]}, qname);
+
+        var expectedObjects = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:H xmlns:oe="http://www.example.com/v1">\n      <a>1</a>\n    </oe:H>\n    <oe:H xmlns:oe="http://www.example.com/v1">\n      <a>2</a>\n    </oe:H>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+        client.MyOperation({}, function() {
+          assert.equal(client.lastRequest, expectedObjects);
+
+          client.clearSoapHeaders();
+          client.addSoapHeader({H: ['one', 'two']}, qname);
+          var expectedPrimitives = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:H xmlns:oe="http://www.example.com/v1">one</oe:H>\n    <oe:H xmlns:oe="http://www.example.com/v1">two</oe:H>\n  </soap:Header>\n  <soap:Body/>\n</soap:Envelope>';
+          client.MyOperation({}, function() {
+            assert.equal(client.lastRequest, expectedPrimitives);
+            done();
+          });
+        });
+      }, 'http://' + hostname + ':' + server.address().port);
+    });
+
+    it('should handle null soap header values without throwing and preserve xsi:nil', function(done) {
+      soap.createClient(__dirname+'/wsdl/redefined-ns.wsdl', function(err, client) {
+        assert.ok(client);
+        assert.ok(!err);
+
+        var bodyXml = '  <soap:Body>\n    <ns1:Verify xmlns:ns1="http://foo.schemas/Foo"/>\n  </soap:Body>\n</soap:Envelope>';
+
+        client.addSoapHeader(null, new QName('{http://foo.schemas/Foo}VerifyRequestMessage'));
+        var expectedUnprefixed = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <ns1:VerifyRequestMessage xmlns:ns1="http://foo.schemas/Foo" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>\n  </soap:Header>\n' + bodyXml;
+        client.Verify({}, function() {
+          assert.equal(client.lastRequest, expectedUnprefixed);
+
+          client.clearSoapHeaders();
+          client.addSoapHeader(null, new QName('{http://foo.schemas/Foo}oe:VerifyRequestMessage'));
+          var expectedPrefixed = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:VerifyRequestMessage xmlns:oe="http://foo.schemas/Foo" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>\n  </soap:Header>\n' + bodyXml;
+          client.Verify({}, function() {
+            assert.equal(client.lastRequest, expectedPrefixed);
+
+            client.clearSoapHeaders();
+            client.addSoapHeader(null, new QName('{http://foo.schemas/Foo}UnknownHeader'));
+            var expectedUnknown = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header/>\n' + bodyXml;
+            client.Verify({}, function() {
+              assert.equal(client.lastRequest, expectedUnknown);
+
+              client.clearSoapHeaders();
+              client.addSoapHeader(null, new QName('{http://foo.schemas/Foo}oe:UnknownHeader'));
+              var expectedPrefixedUnknown = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">\n  <soap:Header>\n    <oe:UnknownHeader xmlns:oe="http://foo.schemas/Foo"/>\n  </soap:Header>\n' + bodyXml;
+              client.Verify({}, function() {
+                assert.equal(client.lastRequest, expectedPrefixedUnknown);
+                done();
+              });
+            });
+          });
+        });
+      }, 'http://' + hostname + ':' + server.address().port);
+    });
+
     it('should not return error in the call and return the json in body', function(done) {
       soap.createClient(__dirname+'/wsdl/json_response.wsdl', function(err, client) {
         assert.ok(client);

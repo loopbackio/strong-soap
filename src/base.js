@@ -7,6 +7,8 @@
 
 var EventEmitter = require('events').EventEmitter;
 var NamespaceContext = require('./parser/nscontext');
+var QName = require('./parser/qname');
+var ElementDescriptor = require('./parser/xsd/descriptor').ElementDescriptor;
 var SOAPElement = require('./soapModel').SOAPElement;
 var xmlBuilder = require('xmlbuilder');
 var XMLHandler = require('./parser/xmlHandler');
@@ -123,14 +125,41 @@ class Base extends EventEmitter {
     for (let i = 0, n = this.soapHeaders.length; i < n; i++) {
       let soapHeader = this.soapHeaders[i];
       let elementDescriptor;
-      if (typeof soapHeader.value === 'object') {
+      let headerValue = soapHeader.value;
+      if (typeof headerValue === 'object') {
         if (soapHeader.qname && soapHeader.qname.nsURI) {
-            let element = this.findElement(soapHeader.qname.nsURI, soapHeader.qname.name);
-            elementDescriptor =
-              element && element.describe(this.wsdl.definitions);
+          let element = this.findElement(soapHeader.qname.nsURI, soapHeader.qname.name);
+          elementDescriptor =
+            element && element.describe(this.wsdl.definitions);
+          if (soapHeader.qname.prefix) {
+            if (headerValue !== null && !Array.isArray(headerValue)) {
+              let keys = Object.keys(headerValue);
+              if (
+                keys.length === 1 &&
+                keys[0] === soapHeader.qname.name &&
+                !(elementDescriptor && elementDescriptor.find(soapHeader.qname.name))
+              ) {
+                headerValue = headerValue[keys[0]];
+              }
+            }
+            if (elementDescriptor) {
+              elementDescriptor = elementDescriptor.clone();
+              elementDescriptor.qname = new QName(
+                elementDescriptor.qname.nsURI,
+                elementDescriptor.qname.name,
+                soapHeader.qname.prefix
+              );
+            } else {
+              elementDescriptor = new ElementDescriptor(
+                soapHeader.qname, null, 'qualified', Array.isArray(headerValue));
+              if (headerValue != null && typeof headerValue !== 'object') {
+                elementDescriptor.isSimple = true;
+              }
+            }
+          }
         }
         xmlHandler.jsonToXml(soapHeaderElement, null, elementDescriptor,
-          soapHeader.value);
+          headerValue);
       } else { //soapHeader has XML value
         XMLHandler.parseXml(soapHeaderElement, soapHeader.xml);
       }
