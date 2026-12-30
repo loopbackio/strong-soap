@@ -500,6 +500,95 @@ it('should return a valid error if the server stops responding': function(done) 
 
 });
 
+describe('SOAP Server with shared SOAP 1.1 and SOAP 1.2 addresses', function() {
+  const wsdl = fs.readFileSync(__dirname + '/wsdl/strict/shared-soap-address.wsdl', 'utf8');
+  const service = {
+    StockQuoteService: {
+      Soap11Port: {
+        GetPrice: function() {
+          throw {Fault: {faultcode: 'soap:Server', faultstring: 'SOAP 1.1 fault'}};
+        }
+      },
+      Soap12Port: {
+        GetPrice: function() {
+          throw {Fault: {Code: {Value: 'soap:Receiver'}, Reason: {Text: 'SOAP 1.2 fault'}}};
+        }
+      }
+    }
+  };
+  const soapVersions = [
+    {
+      version: '1.1',
+      contentType: 'text/xml',
+      namespace: 'http://schemas.xmlsoap.org/soap/envelope/',
+      fault: '<faultstring>SOAP 1.1 fault</faultstring>'
+    },
+    {
+      version: '1.2',
+      contentType: 'application/soap+xml',
+      namespace: 'http://www.w3.org/2003/05/soap-envelope',
+      fault: '<soap:Text>SOAP 1.2 fault</soap:Text>'
+    }
+  ];
+  let server;
+
+  before(function(done) {
+    server = http.createServer();
+    soap.listen(server, '/stockquote', service, wsdl);
+    soap.listen(server, '/different-path', service, wsdl);
+    const distinctPathWsdl = wsdl.replace(
+      '<soap12:address location="http://localhost/stockquote"/>',
+      '<soap12:address location="http://localhost/stockquote12"/>'
+    );
+    soap.listen(server, '/stockquote-path-priority', service, distinctPathWsdl.replace(
+      '<soap:address location="http://localhost/stockquote"/>',
+      '<soap:address location="http://localhost/stockquote-path-priority"/>'
+    ));
+    server.listen(0, '127.0.0.1', done);
+  });
+
+  after(function(done) {
+    server.close(done);
+  });
+
+  async function postSoap(path, contentType, namespace) {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + path, {
+      method: 'POST',
+      headers: {'Content-Type': contentType + '; charset=utf-8'},
+      body: '<Envelope xmlns="' + namespace + '"><Body>' +
+        '<GetPrice xmlns="urn:stockquote">ABC</GetPrice></Body></Envelope>'
+    });
+    return {status: response.status, body: await response.text()};
+  }
+
+  for (const {version, contentType, namespace, fault} of soapVersions) {
+    it('should dispatch SOAP ' + version + ' requests to their matching port', async function() {
+      const {status, body} = await postSoap('/stockquote', contentType, namespace);
+      assert.strictEqual(status, 500);
+      assert.ok(body.includes('xmlns:soap="' + namespace + '"'), body);
+      assert.ok(body.includes(fault), body);
+    });
+
+    it('should fall back to matching SOAP ' + version + ' port when WSDL path differs from listener path', async function() {
+      const {status, body} = await postSoap('/different-path', contentType, namespace);
+      assert.strictEqual(status, 500);
+      assert.ok(body.includes('xmlns:soap="' + namespace + '"'), body);
+      assert.ok(body.includes(fault), body);
+    });
+  }
+
+  it('should prefer a matching path over a matching SOAP version when no port matches both', async function() {
+    const {status, body} = await postSoap(
+      '/stockquote-path-priority',
+      'application/soap+xml',
+      'http://www.w3.org/2003/05/soap-envelope'
+    );
+    assert.strictEqual(status, 500);
+    assert.ok(body.includes('xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"'), body);
+    assert.ok(body.includes('<faultstring>SOAP 1.1 fault</faultstring>'), body);
+  });
+});
+
 describe('SOAP Server Options', function() {
   before(function(done) {
     fs.readFile(__dirname + '/wsdl/strict/stockquote.wsdl', 'utf8', function(err, data) {
