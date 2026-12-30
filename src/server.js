@@ -144,6 +144,7 @@ class Server extends Base {
     const services = this.wsdl.definitions.services;
     let firstPort;
     let firstPathMatch;
+    let firstVersionMatch;
     for (const serviceName in services) {
       const ports = services[serviceName].ports;
       for (const portName in ports) {
@@ -161,11 +162,15 @@ class Server extends Base {
           }
           firstPathMatch = firstPathMatch || match;
         }
+        if (soapVersion && port.binding.soapVersion === soapVersion) {
+          firstVersionMatch = firstVersionMatch || match;
+        }
         firstPort = firstPort || match;
       }
     }
-    // Generated WSDLs sometimes advertise a different path from the listener.
-    return firstPathMatch || firstPort;
+    // Generated WSDLs sometimes advertise a different path from the listener,
+    // so prefer a port with the right SOAP version over the first port.
+    return firstPathMatch || firstVersionMatch || firstPort;
   }
 
   _process(input, req, callback) {
